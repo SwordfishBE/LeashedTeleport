@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "leashedteleport-test",
+  "version": "1.0.0",
+  "environment": "server",
+  "entrypoints": { "fabric-gametest": ["net.leashedteleport.SnapshotRegressionTests"] }
+}

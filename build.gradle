@@ -28,6 +28,15 @@ repositories {
     mavenCentral()
 }
 
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'leashedteleport-test'
+        enableGameTests = true
+        enableClientGameTests = false
+    }
+}
+
 dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -62,6 +71,9 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
     withSourcesJar()
     sourceCompatibility = JavaVersion.VERSION_25
     targetCompatibility = JavaVersion.VERSION_25

@@ -9,6 +9,7 @@ import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.Version;
 import net.fabricmc.loader.api.VersionParsingException;
 import net.leashedteleport.LeashedTeleportMod;
+import net.minecraft.SharedConstants;
 
 import java.io.IOException;
 import java.net.URI;
@@ -167,7 +168,7 @@ public final class ModrinthUpdateChecker {
     }
 
     private static String currentMinecraftVersion() {
-        return currentVersionForMod("minecraft");
+        return SharedConstants.getCurrentVersion().id();
     }
 
     private static String currentVersionForMod(String modId) {
