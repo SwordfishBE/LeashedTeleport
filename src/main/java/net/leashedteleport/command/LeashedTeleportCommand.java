@@ -8,16 +8,22 @@ import net.leashedteleport.permission.PermissionManager;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.Permissions;
+
+import java.util.function.Predicate;
 
 public class LeashedTeleportCommand {
 
     public static void register() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            Predicate<CommandSourceStack> requiresGamemaster =
+                    Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER));
 
             LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("leashedteleport")
 
                     .then(Commands.literal("info")
-                            .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                            .requires(requiresGamemaster)
                             .executes(ctx -> {
                                 LeashedTeleportConfig cfg = LeashedTeleportConfig.get();
                                 String blacklistInfo = cfg.getBlacklist().isEmpty()
@@ -46,7 +52,7 @@ public class LeashedTeleportCommand {
                             }))
 
                     .then(Commands.literal("reload")
-                            .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                            .requires(requiresGamemaster)
                             .executes(ctx -> {
                                 LeashedTeleportConfig.load();
                                 PermissionManager.refreshState();

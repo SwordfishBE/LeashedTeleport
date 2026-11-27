@@ -1,9 +1,10 @@
 package net.leashedteleport.permission;
 
-import me.lucko.fabric.api.permissions.v0.Permissions;
+import net.fabricmc.fabric.api.permission.v1.PermissionContextOwner;
 import net.fabricmc.loader.api.FabricLoader;
 import net.leashedteleport.LeashedTeleportMod;
 import net.leashedteleport.config.LeashedTeleportConfig;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 
 public final class PermissionManager {
@@ -15,6 +16,11 @@ public final class PermissionManager {
             "leashedteleport.enderpearlteleport";
     public static final String CHORUS_FRUIT_TELEPORT_PERMISSION =
             "leashedteleport.chorusfruitteleport";
+
+    private static final Identifier USE_NODE = fabricNode(USE_PERMISSION);
+    private static final Identifier CROSS_DIMENSION_NODE = fabricNode(CROSS_DIMENSION_TELEPORT_PERMISSION);
+    private static final Identifier ENDER_PEARL_NODE = fabricNode(ENDER_PEARL_TELEPORT_PERMISSION);
+    private static final Identifier CHORUS_FRUIT_NODE = fabricNode(CHORUS_FRUIT_TELEPORT_PERMISSION);
 
     private static boolean luckPermsInstalled;
     private static boolean luckPermsActive;
@@ -50,18 +56,27 @@ public final class PermissionManager {
     }
 
     public static boolean canUse(ServerPlayer player) {
-        return !luckPermsActive || Permissions.check(player, USE_PERMISSION, false);
+        return can(player, USE_NODE);
     }
 
     public static boolean canCrossDimensionTeleport(ServerPlayer player) {
-        return !luckPermsActive || Permissions.check(player, CROSS_DIMENSION_TELEPORT_PERMISSION, false);
+        return can(player, CROSS_DIMENSION_NODE);
     }
 
     public static boolean canEnderPearlTeleport(ServerPlayer player) {
-        return !luckPermsActive || Permissions.check(player, ENDER_PEARL_TELEPORT_PERMISSION, false);
+        return can(player, ENDER_PEARL_NODE);
     }
 
     public static boolean canChorusFruitTeleport(ServerPlayer player) {
-        return !luckPermsActive || Permissions.check(player, CHORUS_FRUIT_TELEPORT_PERMISSION, false);
+        return can(player, CHORUS_FRUIT_NODE);
+    }
+
+    private static boolean can(ServerPlayer player, Identifier node) {
+        return !luckPermsActive || ((PermissionContextOwner) player).checkPermission(node, false);
+    }
+
+    private static Identifier fabricNode(String luckPermsNode) {
+        // LuckPerms maps the Fabric namespace:path back to the existing dotted node.
+        return Identifier.parse(luckPermsNode.replaceFirst("\\.", ":"));
     }
 }

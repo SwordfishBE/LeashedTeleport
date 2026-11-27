@@ -1,18 +1,25 @@
 package net.leashedteleport;
 
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.fabricmc.fabric.api.permission.v1.PermissionContext;
+import net.fabricmc.fabric.api.permission.v1.PermissionEvents;
+import net.fabricmc.fabric.api.permission.v1.PermissionNode;
 import net.leashedteleport.config.LeashedTeleportConfig;
 import net.leashedteleport.handler.LeashTeleportHandler;
 import net.leashedteleport.handler.PendingLeashTeleports;
 import net.leashedteleport.permission.PermissionManager;
 import net.leashedteleport.safety.TeleportSafetyChecker;
 import net.leashedteleport.util.LoadedMobLookup;
+import net.minecraft.commands.ServerPlayerSuggestionContext;
+import net.minecraft.commands.SuggestionBox;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.LevelBasedPermissionSet;
+import net.minecraft.server.players.ServerOpListEntry;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Relative;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
@@ -25,10 +32,107 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 public class SnapshotRegressionTests {
     private int assertions;
+
+    @GameTest(structure = "leashedteleport-test:arena")
+    public void restrictedCommands(GameTestHelper h) {
+        var server = h.getLevel().getServer();
+        var commands = server.getCommands();
+        var originalConfig = LeashedTeleportConfig.get();
+        var player = h.makeMockServerPlayerInLevel();
+        h.runBeforeTestEnd(() -> server.getPlayerList().remove(player));
+        var source = player.createCommandSourceStack();
+        for (var command : List.of("leashedteleport info", "leashedteleport reload")) {
+            for (var level : List.of(LevelBasedPermissionSet.ALL, LevelBasedPermissionSet.MODERATOR)) {
+                int[] result = {0};
+                var denied = source.withPermission(level).withCallback((success, value) -> {
+                    if (success) result[0] = value;
+                });
+                commands.performPrefixedCommand(denied, command);
+                h.assertTrue(result[0] == 0 && LeashedTeleportConfig.get() == originalConfig,
+                        "Restricted command denied without modifying config: " + command + " / " + level.level());
+            }
+            int[] result = {0};
+            var allowed = source.withPermission(LevelBasedPermissionSet.GAMEMASTER)
+                    .withCallback((success, value) -> { if (success) result[0] = value; });
+            commands.performPrefixedCommand(allowed, command);
+            h.assertTrue(result[0] == 1, "Gamemaster can execute " + command);
+        }
+        h.assertTrue(LeashedTeleportConfig.get() != originalConfig, "Allowed reload replaced the live config");
+        var ops = server.getPlayerList().getOps();
+        var profile = player.nameAndId();
+        try {
+            for (var level : List.of(LevelBasedPermissionSet.ALL, LevelBasedPermissionSet.MODERATOR,
+                    LevelBasedPermissionSet.GAMEMASTER)) {
+                ops.add(new ServerOpListEntry(profile, level, false));
+                var packet = commands.suggestionBox().toPacket(player);
+                var suggestions = SuggestionBox.fromPacket(packet)
+                        .parse("leashedteleport ", new ServerPlayerSuggestionContext(player)).computeSuggestions().join()
+                        .getList().stream().map(suggestion -> suggestion.getText()).toList();
+                h.assertTrue(level == LevelBasedPermissionSet.GAMEMASTER
+                                ? suggestions.containsAll(List.of("info", "reload")) : suggestions.isEmpty(),
+                        "Client command tree respects " + level.level() + ": " + suggestions);
+            }
+        } finally {
+            ops.remove(profile);
+        }
+        System.out.println("LEASHED COMMAND REGRESSIONS PASSED: 10 assertions");
+        h.succeed();
+    }
+
+    @GameTest(structure = "leashedteleport-test:arena")
+    public void permissionProviderPreservesDenyAndNodeNames(GameTestHelper h) throws Exception {
+        var player = h.makeMockServerPlayerInLevel();
+        h.runBeforeTestEnd(() -> h.getLevel().getServer().getPlayerList().remove(player));
+        var active = PermissionManager.class.getDeclaredField("luckPermsActive");
+        active.setAccessible(true);
+        var previous = active.getBoolean(null);
+        var decision = new AtomicReference<Boolean>();
+        var requested = new AtomicReference<String>();
+        var playerId = player.getUUID();
+        PermissionEvents.ON_REQUEST.register(new PermissionEvents.OnRequest() {
+            @Override
+            public <T> T handlePermissionRequest(PermissionContext context, PermissionNode<T> node) {
+                if (!playerId.equals(context.uuid()) || !node.key().getNamespace().equals("leashedteleport")) {
+                    return null;
+                }
+                requested.set(node.key().toString());
+                return node.cast(decision.get());
+            }
+        });
+        List<Predicate<ServerPlayer>> checks = List.of(PermissionManager::canUse,
+                PermissionManager::canCrossDimensionTeleport, PermissionManager::canEnderPearlTeleport,
+                PermissionManager::canChorusFruitTeleport);
+        var paths = List.of("use", "crossdimensionteleport", "enderpearlteleport", "chorusfruitteleport");
+        try {
+            for (int i = 0; i < checks.size(); i++) {
+                var check = checks.get(i);
+                var key = "leashedteleport:" + paths.get(i);
+                active.setBoolean(null, false);
+                requested.set(null);
+                decision.set(false);
+                h.assertTrue(check.test(player) && requested.get() == null, "Disabled integration bypasses " + key);
+                active.setBoolean(null, true);
+                decision.set(null);
+                h.assertTrue(!check.test(player) && key.equals(requested.get()), "Undefined permission denies " + key);
+                decision.set(true);
+                h.assertTrue(check.test(player), "Provider grant permits " + key);
+                decision.set(false);
+                h.assertTrue(!check.test(player), "Provider denial blocks " + key);
+            }
+        } finally {
+            decision.set(null);
+            active.setBoolean(null, previous);
+        }
+        System.out.println("LEASHED PERMISSION REGRESSIONS PASSED: 16 assertions");
+        h.succeed();
+    }
 
     @GameTest(structure = "leashedteleport-test:arena", maxTicks = 200)
     public void snapshotTeleportPaths(GameTestHelper h) throws Exception {
